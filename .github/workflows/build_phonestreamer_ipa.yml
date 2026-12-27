@@ -1,0 +1,62 @@
+name: Build PhoneStreamer Unsigned IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build_phonestreamer_ipa.yml"
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Clone PhoneStreamer repository
+        run: |
+          git clone --depth 1 https://github.com/MoyangLi00/PhoneStreamer.git
+
+      - name: Lower iOS deployment target to 17.0 (for iPhone 11 Pro iOS 17/18/26)
+        working-directory: PhoneStreamer
+        run: |
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 26\.2;/IPHONEOS_DEPLOYMENT_TARGET = 17.0;/g' \
+            PhoneStreamer.xcodeproj/project.pbxproj
+          grep -n "IPHONEOS_DEPLOYMENT_TARGET" PhoneStreamer.xcodeproj/project.pbxproj
+
+      - name: Select latest Xcode and inspect version
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
+          echo "Selecting $LATEST_XCODE"
+          sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Build unsigned Release app for iphoneos
+        working-directory: PhoneStreamer
+        run: |
+          xcodebuild \
+            -project PhoneStreamer.xcodeproj \
+            -scheme PhoneStreamer \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+      - name: Package into unsigned IPA
+        working-directory: PhoneStreamer
+        run: |
+          mkdir -p ipa_out/Payload
+          cp -r build/Build/Products/Release-iphoneos/PhoneStreamer.app ipa_out/Payload/
+          cd ipa_out
+          zip -r9 ../PhoneStreamer-unsigned.ipa Payload
+          ls -lh ../PhoneStreamer-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhoneStreamer-unsigned-ipa
+          path: PhoneStreamer/PhoneStreamer-unsigned.ipa
+          retention-days: 30
